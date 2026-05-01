@@ -1,1 +1,270 @@
 
+<?php
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Pragma: no-cache");
+?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>APP PHOTOBOOT - DKV Muhlibat</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        :root { --accent: #ff4081; --bg: #121212; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; margin: 0; overflow: hidden; }
+        
+        /* Loader */
+        #loader { position: fixed; top:0; left:0; width:100%; height:100%; background: #000; z-index: 999; display: none; align-items: center; justify-content: center; flex-direction: column; }
+        .spinner { width: 40px; height: 40px; border: 4px solid #333; border-top: 4px solid var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Gallery */
+        #page-1 { padding: 20px; box-sizing: border-box; height: 100vh; overflow-y: auto; }
+        .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; padding-bottom: 50px; }
+        .f-card { background: #1e1e1e; padding: 10px; border-radius: 12px; border: 1px solid #333; cursor: pointer; text-align: center; }
+        .f-card img { width: 100%; aspect-ratio: 2/3; object-fit: contain; background: #000; border-radius: 8px; }
+
+        /* Camera Viewport */
+        #booth { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: #000; z-index: 50; }
+        #cam-viewport { 
+            position: absolute; top: 5%; left: 5%; width: 90%; height: 60%; 
+            overflow: hidden; border-radius: 15px; border: 2px solid #333; background: #222;
+        }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        .mirror { transform: scaleX(-1); }
+
+        /* Filters */
+        .f-normal { filter: none; }
+        .f-bright { filter: brightness(1.2) contrast(1.1); }
+        .f-dark { filter: brightness(0.7) contrast(1.2); }
+        .f-blue { filter: brightness(1.1) sepia(0.3) hue-rotate(180deg) saturate(1.5); }
+
+        /* UI Overlay */
+        .top-ui { position: absolute; top: 15px; width: 100%; display: flex; justify-content: space-between; padding: 0 25px; box-sizing: border-box; z-index: 60; }
+        .bottom-ui { position: absolute; bottom: 0; width: 100%; height: 35%; background: rgba(0,0,0,0.9); z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; }
+        
+        .thumb-list { display: flex; gap: 8px; justify-content: center; width: 100%; overflow-x: auto; min-height: 70px; padding: 0 10px; }
+        .thumb-item { position: relative; width: 45px; height: 65px; border: 2px solid #444; border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+        .thumb-item img { width: 100%; height: 100%; object-fit: cover; }
+        .btn-del { position: absolute; top: 0; right: 0; background: red; color: white; border: none; width: 18px; height: 18px; cursor: pointer; border-radius: 0 0 0 5px; }
+
+        .btn-snap { width: 60px; height: 60px; border-radius: 50%; border: 4px solid white; background: var(--accent); }
+        .btn-mini { background: #222; border: 1px solid #444; color: white; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; }
+
+        /* Editor */
+        #editor { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: #0a0a0a; z-index: 100; overflow-y: auto; }
+        #canvas-wrap { position: relative; margin: 20px auto; width: 80vw; max-width: 300px; background: #fff; overflow: hidden; }
+        #slots-layer { position: absolute; top:0; left:0; width:100%; height:100%; z-index: 10; }
+        #frame-ov { position: absolute; top:0; left:0; width:100%; height:100%; z-index: 20; pointer-events: none; object-fit: contain; }
+        .p-slot { position: absolute; overflow: hidden; }
+        .p-slot.active { outline: 3px solid var(--accent); z-index: 15; }
+        .edit-img { position: absolute; top: 50%; left: 50%; min-width: 100%; min-height: 100%; object-fit: cover; transform-origin: center center; }
+
+        .bar { position: fixed; bottom: 0; left: 0; width: 100%; background: #1a1a1a; padding: 15px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; box-sizing: border-box; border-top: 1px solid var(--accent); }
+        .bar button { padding: 12px 2px; font-size: 10px; border-radius: 8px; border: none; background: #333; color: white; font-weight: bold; }
+        .btn-save { grid-column: span 2; background: var(--accent) !important; font-size: 13px !important; margin-top: 5px; }
+        .btn-share { grid-column: span 2; background: #25d366 !important; font-size: 13px !important; margin-top: 5px; }
+        
+        .brand-text { text-align: center; color: var(--accent); margin: 15px 0; font-weight: bold; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div id="loader"><div class="spinner"></div><p style="margin-top:15px; font-size:12px;">Menyiapkan...</p></div>
+
+<div id="page-1">
+    <div class="brand-text">APP PHOTOBOOT <br> <span style="font-size: 10px; color: #888;">by DKV Muhlibat</span></div>
+    <div class="gallery">
+        <?php
+        $data = json_decode(@file_get_contents('uploads/frames_data.json'), true);
+        if($data) foreach(array_reverse($data) as $f) {
+            $f_json = htmlspecialchars(json_encode($f), ENT_QUOTES, 'UTF-8');
+            echo "<div class='f-card' onclick='initBooth($f_json)'><img src='{$f['url']}'><p style='font-size:11px; margin-top:10px;'>{$f['layout']} SLOT</p></div>";
+        }
+        ?>
+    </div>
+</div>
+
+<div id="booth">
+    <div class="top-ui">
+        <button class="btn-mini" onclick="location.reload()">✕</button>
+        <div id="st" style="font-weight: bold;">0 / 0</div>
+        <button class="btn-mini" onclick="switchCam()">🔄</button>
+    </div>
+    <div id="cam-viewport"><video id="v" autoplay playsinline class="mirror f-normal"></video></div>
+    <div class="bottom-ui">
+        <div style="display:flex; gap:10px;">
+            <button class="filter-btn" style="background:#333; color:white; border:none; padding:5px 10px; border-radius:10px; font-size:10px;" onclick="setFilter('f-normal')">Normal</button>
+            <button class="filter-btn" style="background:#333; color:white; border:none; padding:5px 10px; border-radius:10px; font-size:10px;" onclick="setFilter('f-bright')">Terang</button>
+            <button class="filter-btn" style="background:#333; color:white; border:none; padding:5px 10px; border-radius:10px; font-size:10px;" onclick="setFilter('f-blue')">Biru</button>
+        </div>
+        <div class="thumb-list" id="thumb-list"></div>
+        <div style="display:flex; align-items:center; gap:50px;">
+            <button class="btn-mini" onclick="document.getElementById('file-input').click()">📁</button>
+            <button class="btn-snap" onclick="snap()"></button>
+            <button class="btn-mini" onclick="shareApp()">🔗</button>
+        </div>
+    </div>
+    <input type="file" id="file-input" hidden accept="image/*" onchange="handleFile(this)">
+</div>
+
+<div id="editor">
+    <div id="canvas-wrap"><div id="slots-layer"></div><img id="frame-ov" src=""></div>
+    <div class="bar">
+        <button onclick="adj('z', 1.05)">ZOOM +</button>
+        <button onclick="adj('z', 0.95)">ZOOM -</button>
+        <button onclick="adj('r', -2)">PUTAR CCW</button>
+        <button onclick="adj('r', 2)">PUTAR CW</button>
+        <button class="btn-save" onclick="download()">💾 SIMPAN</button>
+        <button class="btn-share" onclick="shareImage()">📤 SHARE FOTO</button>
+    </div>
+</div>
+
+<canvas id="c-raw" style="display:none;"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<script>
+    let ph = [], cfg = null, act = 0, useBackCam = false, currentStream = null;
+    const v = document.getElementById('v');
+
+    async function initBooth(c) {
+        cfg = c;
+        document.getElementById('loader').style.display = 'flex';
+        setTimeout(async () => {
+            document.getElementById('page-1').style.display='none'; 
+            document.getElementById('booth').style.display='block';
+            await startCamera();
+            document.getElementById('loader').style.display = 'none';
+            updateStatus();
+        }, 500);
+    }
+
+    async function startCamera() {
+        if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+        try {
+            currentStream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: useBackCam ? "environment" : "user", width: { ideal: 1280 } } 
+            });
+            v.srcObject = currentStream;
+        } catch (e) { alert("Akses kamera ditolak."); }
+    }
+
+    function switchCam() { useBackCam = !useBackCam; v.classList.toggle('mirror', !useBackCam); startCamera(); }
+    function setFilter(f) { v.className = (useBackCam ? '' : 'mirror ') + f; }
+
+    function snap() {
+        if (ph.length >= cfg.layout) return;
+        const c = document.getElementById('c-raw');
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        const x = c.getContext('2d');
+        x.filter = getComputedStyle(v).filter;
+        if (!useBackCam) { x.translate(c.width, 0); x.scale(-1, 1); }
+        x.drawImage(v, 0, 0);
+        ph.push({ s: c.toDataURL('image/jpeg', 0.9), z: 1.0, x: 0, y: 0, r: 0 });
+        updateStatus(); renderThumbs();
+        if(ph.length == cfg.layout) {
+            Swal.fire({
+                title: 'Foto Selesai!', text: 'Masuk ke editor foto?',
+                icon: 'success', showCancelButton: true, confirmButtonColor: '#ff4081'
+            }).then((r) => { if(r.isConfirmed) { document.getElementById('booth').style.display='none'; renderEditor(); } });
+        }
+    }
+
+    function handleFile(input) {
+        if (input.files[0]) {
+            const r = new FileReader();
+            r.onload = (e) => { ph.push({ s: e.target.result, z: 1.0, x: 0, y: 0, r: 0 }); updateStatus(); renderThumbs(); };
+            r.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function deletePhoto(i) { ph.splice(i, 1); updateStatus(); renderThumbs(); }
+
+    function renderThumbs() {
+        const l = document.getElementById('thumb-list'); l.innerHTML = "";
+        ph.forEach((p, i) => {
+            const d = document.createElement('div'); d.className = 'thumb-item';
+            d.innerHTML = `<img src="${p.s}"><button class="btn-del" onclick="deletePhoto(${i})">×</button>`;
+            l.appendChild(d);
+        });
+    }
+
+    function updateStatus() { document.getElementById('st').innerText = `${ph.length} / ${cfg.layout}`; }
+
+    function renderEditor() {
+        const l = document.getElementById('slots-layer'), frameImg = document.getElementById('frame-ov'), wrap = document.getElementById('canvas-wrap');
+        frameImg.src = cfg.url;
+        frameImg.onload = function() {
+            wrap.style.width = "80vw"; wrap.style.maxWidth = "300px";
+            wrap.style.height = (wrap.offsetWidth * (this.naturalHeight / this.naturalWidth)) + "px";
+            wrap.dataset.origW = this.naturalWidth;
+        }
+        l.innerHTML = "";
+        cfg.holes.forEach((h, i) => {
+            const s = document.createElement('div'); s.className = 'p-slot';
+            s.style = `left:${h.x}%; top:${h.y}%; width:${h.w}%; height:${h.h}%;`;
+            s.onpointerdown = (e) => { act = i; sel(i); drag(e, i); };
+            const m = document.createElement('img'); m.className = 'edit-img'; m.id = `m_${i}`; m.src = ph[i].s;
+            s.appendChild(m); l.appendChild(s); up(i);
+        });
+        document.getElementById('editor').style.display = 'block'; sel(0);
+    }
+
+    function sel(i) { document.querySelectorAll('.p-slot').forEach((s, idx) => s.classList.toggle('active', idx === i)); }
+    function adj(t, v) { let p = ph[act]; if(t=='z') p.z *= v; if(t=='r') p.r += v; up(act); }
+    function up(i) {
+        let p = ph[i], e = document.getElementById(`m_${i}`);
+        if(e) e.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px) rotate(${p.r}deg) scale(${p.z})`;
+    }
+
+    function drag(e, i) {
+        e.preventDefault(); let sx = e.clientX - ph[i].x, sy = e.clientY - ph[i].y;
+        document.onpointermove = (ev) => { ph[act].x = ev.clientX - sx; ph[act].y = ev.clientY - sy; up(act); };
+        document.onpointerup = () => document.onpointermove = null;
+    }
+
+    // FUNGSI SHARE URL APLIKASI
+    function shareApp() {
+        if (navigator.share) {
+            navigator.share({ title: 'DKV Muhlibat Photobooth', text: 'Cobain Photobooth keren hasil karya DKV Muhlibat!', url: window.location.href });
+        } else {
+            alert("Copy link ini: " + window.location.href);
+        }
+    }
+
+    // FUNGSI DOWNLOAD DENGAN SWEETALERT
+    function download() {
+        document.querySelectorAll('.p-slot').forEach(s => s.classList.remove('active'));
+        const target = document.getElementById('canvas-wrap');
+        const finalW = parseInt(target.dataset.origW || 1080);
+        
+        Swal.fire({ title: 'Memproses...', text: 'Tunggu sebentar ya...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
+
+        html2canvas(target, { scale: finalW / target.offsetWidth, useCORS: true }).then(cv => {
+            const a = document.createElement('a'); 
+            a.download = `Photobooth_DKV_${Date.now()}.png`;
+            a.href = cv.toDataURL(); 
+            a.click();
+            Swal.fire({ icon: 'success', title: 'Berhasil!', text: 'Foto kamu sudah tersimpan di galeri.', confirmButtonColor: '#ff4081' });
+            sel(act);
+        });
+    }
+
+    // FUNGSI SHARE HASIL FOTO
+    async function shareImage() {
+        document.querySelectorAll('.p-slot').forEach(s => s.classList.remove('active'));
+        const cv = await html2canvas(document.getElementById('canvas-wrap'), { scale: 1.5, useCORS: true });
+        cv.toBlob(async (blob) => {
+            const file = new File([blob], 'photobooth.png', { type: 'image/png' });
+            if (navigator.share && navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: 'Hasil Photobooth', text: 'Keren kan hasilnya!' });
+            } else {
+                alert("Fitur share foto tidak didukung di browser ini.");
+            }
+            sel(act);
+        });
+    }
+</script>
+</body>
+</html>
